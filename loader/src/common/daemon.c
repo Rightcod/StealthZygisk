@@ -5,6 +5,7 @@
 
 #include <linux/un.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include "logging.h"
 #include "misc.h"
@@ -28,8 +29,7 @@ static int rezygiskd_connect(uint8_t retry) {
   strcpy(addr.sun_path, TMP_PATH "/" SOCKET_FILE_NAME);
 
   bool is_root = (getuid() == 0);
-  retry++;
-  while (--retry) {
+  while (retry--) {
     int fd = socket(PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd == -1) {
       if (is_root) PLOGE("socket");
@@ -39,13 +39,15 @@ static int rezygiskd_connect(uint8_t retry) {
 
     int ret = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
     if (ret == -1) {
-      if (is_root) PLOGE("connect (retry: %d)", retry);
+      if (is_root && (retry == 0 || retry % 10 == 0)) {
+        PLOGE("connect (remaining retries: %d)", retry);
+      }
 
       close(fd);
 
-      if (retry == 1) return -1;
+      if (retry == 0) return -1;
 
-      sleep(1);
+      usleep(100000);
 
       /* INFO: Try again with a new socket; fd is closed here. */
       continue;
@@ -79,7 +81,8 @@ static int rezygiskd_connect(uint8_t retry) {
   }
 
 bool rezygiskd_zygote_injected() {
-  int fd = rezygiskd_connect(5);
+  /* Poll briefly in 100ms increments if perf_svcd is still opening ipc64/32 */
+  int fd = rezygiskd_connect(30);
   if (fd == -1) return false;
 
   safe_write(write_uint8_t(fd, (uint8_t)ZygoteInjected), "ZygoteInjected action", return false);

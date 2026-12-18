@@ -144,7 +144,8 @@ static void schedule_auto_detach_check() {
     LOGI("All target Zygotes injected; detaching PID 1 shortly");
     arm_auto_detach_timer(2);
   } else if (status64.zygote_injected || status32.zygote_injected) {
-    arm_auto_detach_timer(10);
+    /* Give the slower ABI (typically zygote64) ample time before forcing detach */
+    arm_auto_detach_timer(20);
   }
 }
 

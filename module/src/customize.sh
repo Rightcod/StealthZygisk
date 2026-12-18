@@ -1,5 +1,7 @@
-# Disable other Zygisk/Zygisk Next implementations
+# Disable other Zygisk implementations
 modules="
+rezygisk
+stealth_zygisk
 zygisksu
 zygisknextsu
 yukizygisk
@@ -38,7 +40,7 @@ if [ "$BOOTMODE" ] && [ "$KSU" ]; then
   if [ "$(which magisk)" ]; then
     ui_print "*********************************************************"
     ui_print "! Multiple root implementation is NOT supported!"
-    ui_print "! Please uninstall Magisk before installing ReZygisk"
+    ui_print "! Please uninstall Magisk before installing StealthZygisk"
     abort    "*********************************************************"
   fi
 else
@@ -48,7 +50,7 @@ else
 fi
 
 VERSION=$(grep_prop version "${TMPDIR}/module.prop")
-ui_print "- Installing ReZygisk $VERSION"
+ui_print "- Installing StealthZygisk $VERSION"
 
 # check android
 if [ "$API" -lt 25 ]; then
@@ -93,12 +95,14 @@ extract "$ZIPFILE" 'module.prop'     "$MODPATH"
 extract "$ZIPFILE" 'post-fs-data.sh' "$MODPATH"
 extract "$ZIPFILE" 'service.sh'      "$MODPATH"
 extract "$ZIPFILE" 'uninstall.sh'    "$MODPATH"
-extract "$ZIPFILE" 'rezygisk.sh' "/data/adb/service.d/"
+extract "$ZIPFILE" 'action.sh'       "$MODPATH"
+extract "$ZIPFILE" 'snz_cleanup.sh'  "/data/adb/service.d/"
 
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.bak"
 
 chmod +x "$MODPATH/uninstall.sh"
-chmod +x "/data/adb/service.d/rezygisk.sh"
+chmod +x "$MODPATH/action.sh"
+chmod +x "/data/adb/service.d/snz_cleanup.sh"
 
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 
@@ -140,44 +144,44 @@ fi
 if [ "$ARCH" = "x86" ] || [ "$ARCH" = "x64" ]; then
   if [ "$SUPPORTS_32BIT" = true ]; then
     ui_print "- Extracting x86 libraries"
-    extract "$ZIPFILE" 'bin/x86/zygiskd' "$MODPATH/bin" true
-    mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd32"
-    extract "$ZIPFILE" 'lib/x86/libzygisk.so' "$MODPATH/lib" true
-    extract "$ZIPFILE" 'lib/x86/libzygisk_ptrace.so' "$MODPATH/bin" true
-    mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace32"
+    extract "$ZIPFILE" 'bin/x86/perf_svcd' "$MODPATH/bin" true
+    mv "$MODPATH/bin/perf_svcd" "$MODPATH/bin/perf_svcd32"
+    extract "$ZIPFILE" 'lib/x86/libperf_rt.so' "$MODPATH/lib" true
+    extract "$ZIPFILE" 'lib/x86/libperf_mon.so' "$MODPATH/bin" true
+    mv "$MODPATH/bin/libperf_mon.so" "$MODPATH/bin/perf_mon32"
 
     extract "$ZIPFILE" 'machikado.x86' "$MODPATH" true
   fi
 
   if [ "$SUPPORTS_64BIT" = true ]; then
     ui_print "- Extracting x64 libraries"
-    extract "$ZIPFILE" 'bin/x86_64/zygiskd' "$MODPATH/bin" true
-    mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
-    extract "$ZIPFILE" 'lib/x86_64/libzygisk.so' "$MODPATH/lib64" true
-    extract "$ZIPFILE" 'lib/x86_64/libzygisk_ptrace.so' "$MODPATH/bin" true
-    mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
+    extract "$ZIPFILE" 'bin/x86_64/perf_svcd' "$MODPATH/bin" true
+    mv "$MODPATH/bin/perf_svcd" "$MODPATH/bin/perf_svcd64"
+    extract "$ZIPFILE" 'lib/x86_64/libperf_rt.so' "$MODPATH/lib64" true
+    extract "$ZIPFILE" 'lib/x86_64/libperf_mon.so' "$MODPATH/bin" true
+    mv "$MODPATH/bin/libperf_mon.so" "$MODPATH/bin/perf_mon64"
 
     extract "$ZIPFILE" 'machikado.x86_64' "$MODPATH" true
   fi
 else
   if [ "$SUPPORTS_32BIT" = true ]; then
     ui_print "- Extracting arm libraries"
-    extract "$ZIPFILE" 'bin/armeabi-v7a/zygiskd' "$MODPATH/bin" true
-    mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd32"
-    extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk.so' "$MODPATH/lib" true
-    extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk_ptrace.so' "$MODPATH/bin" true
-    mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace32"
+    extract "$ZIPFILE" 'bin/armeabi-v7a/perf_svcd' "$MODPATH/bin" true
+    mv "$MODPATH/bin/perf_svcd" "$MODPATH/bin/perf_svcd32"
+    extract "$ZIPFILE" 'lib/armeabi-v7a/libperf_rt.so' "$MODPATH/lib" true
+    extract "$ZIPFILE" 'lib/armeabi-v7a/libperf_mon.so' "$MODPATH/bin" true
+    mv "$MODPATH/bin/libperf_mon.so" "$MODPATH/bin/perf_mon32"
 
     extract "$ZIPFILE" 'machikado.arm' "$MODPATH" true
   fi
 
   if [ "$SUPPORTS_64BIT" = true ]; then
     ui_print "- Extracting arm64 libraries"
-    extract "$ZIPFILE" 'bin/arm64-v8a/zygiskd' "$MODPATH/bin" true
-    mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
-    extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk.so' "$MODPATH/lib64" true
-    extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk_ptrace.so' "$MODPATH/bin" true
-    mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
+    extract "$ZIPFILE" 'bin/arm64-v8a/perf_svcd' "$MODPATH/bin" true
+    mv "$MODPATH/bin/perf_svcd" "$MODPATH/bin/perf_svcd64"
+    extract "$ZIPFILE" 'lib/arm64-v8a/libperf_rt.so' "$MODPATH/lib64" true
+    extract "$ZIPFILE" 'lib/arm64-v8a/libperf_mon.so' "$MODPATH/bin" true
+    mv "$MODPATH/bin/libperf_mon.so" "$MODPATH/bin/perf_mon64"
 
     extract "$ZIPFILE" 'machikado.arm64' "$MODPATH" true
   fi

@@ -7,6 +7,8 @@
 #include <sys/epoll.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 
@@ -16,7 +18,7 @@
 
 #include "monitor.h"
 
-#define SOCKET_NAME "init_monitor"
+#define SOCKET_NAME ".ctl"
 
 #define STOPPED_WITH(sig, event) (WIFSTOPPED(sigchld_status) && (sigchld_status >> 8 == ((sig) | ((event) << 8))))
 
@@ -41,6 +43,10 @@ enum ptracer_tracing_state {
 };
 
 enum ptracer_tracing_state tracing_state = TRACING;
+static bool exit_on_detach = false;
+static int auto_detach_fd = -1;
+static bool need_zygote64 = false;
+static bool need_zygote32 = false;
 
 struct rezygiskd_status {
   bool supported;
@@ -100,6 +106,65 @@ bool monitor_events_register_event(monitor_event_callback_t event_cb, int fd, ui
 
 void monitor_events_stop() {
   monitor_events_running = false;
+}
+
+static void arm_auto_detach_timer(time_t sec) {
+  if (auto_detach_fd < 0) return;
+
+  struct itimerspec its = {
+    .it_interval = { 0, 0 },
+    .it_value = { .tv_sec = sec, .tv_nsec = 0 }
+  };
+  if (timerfd_settime(auto_detach_fd, 0, &its, NULL) == -1) {
+    PLOGE("timerfd_settime");
+  }
+}
+
+static void trigger_clean_detach(const char *reason, bool and_exit) {
+  if (and_exit) exit_on_detach = true;
+
+  if (tracing_state == TRACING) {
+    tracing_state = STOPPING;
+    monitor_stop_reason = reason;
+    ptrace(PTRACE_INTERRUPT, 1, 0, 0);
+    update_status(NULL);
+  } else if (tracing_state == STOPPED && and_exit) {
+    tracing_state = EXITING;
+    monitor_stop_reason = reason;
+    update_status(NULL);
+    monitor_events_stop();
+  }
+}
+
+static void schedule_auto_detach_check() {
+  if (tracing_state != TRACING) return;
+
+  if ((!need_zygote64 || status64.zygote_injected) &&
+      (!need_zygote32 || status32.zygote_injected)) {
+    LOGI("All target Zygotes injected; detaching PID 1 shortly");
+    arm_auto_detach_timer(2);
+  } else if (status64.zygote_injected || status32.zygote_injected) {
+    arm_auto_detach_timer(10);
+  }
+}
+
+static void auto_detach_timer_callback() {
+  uint64_t exp = 0;
+  ssize_t r = read(auto_detach_fd, &exp, sizeof(exp));
+  (void)r;
+
+  if (tracing_state == STOPPING) {
+    LOGW("PID 1 stop wait timed out; forcing detach");
+    ptrace(PTRACE_DETACH, 1, 0, 0);
+    tracing_state = EXITING;
+    update_status(NULL);
+    monitor_events_stop();
+    return;
+  }
+
+  LOGI("Auto-detaching PID 1 monitor");
+  trigger_clean_detach("auto-detached", true);
+  arm_auto_detach_timer(2);
 }
 
 void monitor_events_loop() {
@@ -250,11 +315,7 @@ void rezygiskd_listener_callback() {
         if (tracing_state == TRACING) {
           LOGI("Stop tracing requested");
 
-          tracing_state = STOPPING;
-          monitor_stop_reason = "user requested";
-
-          ptrace(PTRACE_INTERRUPT, 1, 0, 0);
-          update_status(NULL);
+          trigger_clean_detach("user requested", false);
         }
 
         break;
@@ -262,11 +323,8 @@ void rezygiskd_listener_callback() {
       case EXIT: {
         LOGI("Prepare for exit ...");
 
-        tracing_state = EXITING;
-        monitor_stop_reason = "user requested";
-
-        update_status(NULL);
-        monitor_events_stop();
+        trigger_clean_detach("user requested", true);
+        arm_auto_detach_timer(2);
 
         break;
       }
@@ -278,12 +336,13 @@ void rezygiskd_listener_callback() {
         status->zygote_injected = true;
 
         update_status(NULL);
+        schedule_auto_detach_check();
 
         break;
       }
       case DAEMON64_SET_INFO:
       case DAEMON32_SET_INFO: {
-        const char *daemon_name = (msg->cmd == DAEMON64_SET_INFO ? "ReZygiskd64" : "ReZygiskd32");
+        const char *daemon_name = (msg->cmd == DAEMON64_SET_INFO ? "PerfSvcd64" : "PerfSvcd32");
 
         LOGD("Received %s info", daemon_name);
 
@@ -377,7 +436,7 @@ void rezygiskd_listener_callback() {
       }
       case DAEMON64_SET_ERROR_INFO:
       case DAEMON32_SET_ERROR_INFO: {
-        const char *daemon_name = (msg->cmd == DAEMON64_SET_ERROR_INFO ? "ReZygiskd64" : "ReZygiskd32");
+        const char *daemon_name = (msg->cmd == DAEMON64_SET_ERROR_INFO ? "PerfSvcd64" : "PerfSvcd32");
 
         LOGD("Received %s error info", daemon_name);
 
@@ -416,6 +475,10 @@ void rezygiskd_listener_callback() {
 void rezygiskd_listener_stop() {
   if (monitor_sock_fd >= 0) close(monitor_sock_fd);
   monitor_sock_fd = -1;
+
+  char sock_path[PATH_MAX];
+  snprintf(sock_path, sizeof(sock_path), "%s/%s", rezygiskd_get_path(), SOCKET_NAME);
+  unlink(sock_path);
 }
 
 #define MAX_RETRY_COUNT 5
@@ -446,25 +509,25 @@ CREATE_ZYGOTE_START_COUNTER(32)
 static bool ensure_daemon_created(bool is_64bit) {
   struct rezygiskd_status *status = is_64bit ? &status64 : &status32;
   if (status->daemon_pid != -1) {
-    LOGI("ReZygiskd%s already running", is_64bit ? "64" : "32");
+    LOGI("PerfSvcd%s already running", is_64bit ? "64" : "32");
 
     return status->daemon_running;
   }
 
   pid_t pid = fork();
   if (pid < 0) {
-    PLOGE("create ReZygiskd%s", is_64bit ? "64" : "32");
+    PLOGE("create PerfSvcd%s", is_64bit ? "64" : "32");
 
     return false;
   }
 
   if (pid == 0) {
-    char daemon_name[PATH_MAX] = "./bin/zygiskd";
+    char daemon_name[PATH_MAX] = "./bin/perf_svcd";
     strcat(daemon_name, is_64bit ? "64" : "32");
 
     execl(daemon_name, daemon_name, NULL);
 
-    PLOGE("exec ReZygiskd%s failed", is_64bit ? "64" : "32");
+    PLOGE("exec PerfSvcd%s failed", is_64bit ? "64" : "32");
 
     exit(1);
   }
@@ -502,7 +565,7 @@ static bool ensure_daemon_created(bool is_64bit) {
 
 #define PRE_INJECT(abi, is_64)                                        \
   if (strcmp(program, APP_PROCESS_ ## abi) == 0) {                    \
-    tracer = "./bin/zygisk-ptrace" # abi;                             \
+    tracer = "./bin/perf_mon" # abi;                                  \
     is_tango = false;                                                 \
                                                                       \
     if (should_stop_inject ## abi()) {                                \
@@ -516,10 +579,10 @@ static bool ensure_daemon_created(bool is_64bit) {
     }                                                                 \
                                                                       \
     if (!ensure_daemon_created(is_64)) {                              \
-      LOGW("ReZygiskd " #abi "-bit not running, stop injecting");     \
+      LOGW("PerfSvcd " #abi "-bit not running, stop injecting");      \
                                                                       \
       tracing_state = STOPPING;                                       \
-      monitor_stop_reason = "ReZygiskd not running";                  \
+      monitor_stop_reason = "PerfSvcd not running";                   \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                              \
                                                                       \
       break;                                                          \
@@ -528,7 +591,7 @@ static bool ensure_daemon_created(bool is_64bit) {
 
 #define PRE_INJECT_TANGO                                           \
   if (strcmp(program, "/system_ext/bin/tango_translator") == 0) {  \
-    tracer = "./bin/zygisk-ptrace32";                              \
+    tracer = "./bin/perf_mon32";                                   \
     is_tango = true;                                               \
                                                                    \
     if (should_stop_inject32()) {                                  \
@@ -542,10 +605,10 @@ static bool ensure_daemon_created(bool is_64bit) {
     }                                                              \
                                                                    \
     if (!ensure_daemon_created(false)) {                           \
-      LOGW("ReZygiskd 32-bit not running, stop injecting");        \
+      LOGW("PerfSvcd 32-bit not running, stop injecting");         \
                                                                    \
       tracing_state = STOPPING;                                    \
-      monitor_stop_reason = "ReZygiskd not running";               \
+      monitor_stop_reason = "PerfSvcd not running";                \
       ptrace(PTRACE_INTERRUPT, 1, 0, 0);                           \
                                                                    \
       break;                                                       \
@@ -628,8 +691,8 @@ void sigchld_listener_callback() {
     int pid;
     while ((pid = waitpid(-1, &sigchld_status, __WALL | WNOHANG)) != 0) {
       if (pid == -1) {
-        if (tracing_state == STOPPED && errno == ECHILD) break;
-        PLOGE("waitpid");
+        if (errno != ECHILD) PLOGE("waitpid");
+        break;
       }
 
       if (pid == 1) {
@@ -642,9 +705,14 @@ void sigchld_listener_callback() {
         } else if (STOPPED_WITH(SIGTRAP, PTRACE_EVENT_STOP) && tracing_state == STOPPING) {
           if (ptrace(PTRACE_DETACH, 1, 0, 0) == -1) PLOGE("failed to detach init");
 
-          tracing_state = STOPPED;
+          tracing_state = exit_on_detach ? EXITING : STOPPED;
 
           LOGI("Stopped tracing init");
+          update_status(NULL);
+
+          if (exit_on_detach) {
+            monitor_events_stop();
+          }
 
           continue;
         }
@@ -825,26 +893,26 @@ static char post_section[1024];
 
 #define WRITE_STATUS_ABI(suffix)                                                     \
   if (status ## suffix.supported) {                                                  \
-    strcat(status_text, "ReZygisk " # suffix "-bit: ");                            \
+    if (status_text[0] != '\0') strcat(status_text, " | ");                          \
+    strcat(status_text, #suffix "-bit: ");                                           \
                                                                                      \
-    if (tracing_state != TRACING) strcat(status_text, "✅, ");                         \
-    else if (status ## suffix.zygote_injected && status ## suffix.daemon_running)    \
+    if (status ## suffix.zygote_injected && status ## suffix.daemon_running)         \
       strcat(status_text, "✅");                                                     \
     else strcat(status_text, "⚠️");                                                  \
                                                                                      \
     if (!status ## suffix.daemon_running) {                                          \
       if (status ## suffix.daemon_error_info) {                                      \
-        strcat(status_text, "(ReZygiskd: ");                                         \
+        strcat(status_text, " (");                                                   \
         strcat(status_text, status ## suffix.daemon_error_info);                     \
         strcat(status_text, ")");                                                    \
       } else {                                                                       \
-        strcat(status_text, "(ReZygiskd: not running)");                             \
+        strcat(status_text, " (stopped)");                                           \
       }                                                                              \
     }                                                                                \
   }
 
 static bool update_status(const char *message) {
-  FILE *prop = fopen("/data/adb/modules/rezygisk/module.prop", "w");
+  FILE *prop = fopen("/data/adb/modules/sysnote_rt/module.prop", "w");
   if (prop == NULL) {
     PLOGE("failed to open prop");
 
@@ -862,12 +930,16 @@ static bool update_status(const char *message) {
 
   WRITE_STATUS_ABI(64)
   WRITE_STATUS_ABI(32)
+  if (tracing_state == STOPPED || tracing_state == EXITING) {
+    if (status_text[0] != '\0') strcat(status_text, " | ");
+    strcat(status_text, "Stealth: ✅");
+  }
 
   fprintf(prop, "%s[%s] %s", pre_section, status_text, post_section);
   fclose(prop);
 
   if (environment_information64.root_impl || environment_information32.root_impl) {
-    FILE *json = fopen("/data/adb/rezygisk/state.json", "w");
+    FILE *json = fopen(TMP_PATH "/status.json", "w");
     if (json == NULL) {
       PLOGE("failed to open state.json");
 
@@ -889,7 +961,7 @@ static bool update_status(const char *message) {
 
 
     if (status64.supported || status32.supported) {
-      fprintf(json, "  \"rezygiskd\": {\n");
+      fprintf(json, "  \"perf_svcd\": {\n");
       if (status64.supported) {
         fprintf(json, "    \"64\": {\n");
         fprintf(json, "      \"state\": %d,\n", status64.daemon_running);
@@ -939,9 +1011,10 @@ static bool update_status(const char *message) {
     fprintf(json, "}\n");
 
     fclose(json);
+    chmod(TMP_PATH "/status.json", 0600);
   } else {
-    if (remove("/data/adb/rezygisk/state.json") == -1) {
-      PLOGE("failed to remove state.json");
+    if (remove(TMP_PATH "/status.json") == -1 && errno != ENOENT) {
+      PLOGE("failed to remove status.json");
     }
   }
 
@@ -951,7 +1024,7 @@ static bool update_status(const char *message) {
 }
 
 static bool prepare_environment() {
-  FILE *orig_prop = fopen("/data/adb/modules/rezygisk/module.prop", "r");
+  FILE *orig_prop = fopen("/data/adb/modules/sysnote_rt/module.prop", "r");
   if (orig_prop == NULL) {
     PLOGE("failed to open orig prop");
 
@@ -980,7 +1053,11 @@ static bool prepare_environment() {
 }
 
 void init_monitor() {
-  LOGI("ReZygisk %s", ZKSU_VERSION);
+  LOGI("StealthZygisk %s", ZKSU_VERSION);
+
+  need_zygote64 = (access(APP_PROCESS_64, F_OK) == 0);
+  need_zygote32 = (access(APP_PROCESS_32, F_OK) == 0 ||
+                   access("/system_ext/bin/tango_translator", F_OK) == 0);
 
   if (!prepare_environment()) exit(1);
 
@@ -988,9 +1065,16 @@ void init_monitor() {
 
   monitor_events_init();
 
+  auto_detach_fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+  if (auto_detach_fd >= 0) {
+    monitor_events_register_event(auto_detach_timer_callback, auto_detach_fd, EPOLLIN);
+    arm_auto_detach_timer(45);
+  }
+
   if (!rezygiskd_listener_init()) {
     LOGE("failed to create socket");
 
+    if (auto_detach_fd >= 0) close(auto_detach_fd);
     close(monitor_epoll_fd);
 
     exit(1);
@@ -1002,6 +1086,7 @@ void init_monitor() {
     LOGE("failed to create signalfd");
 
     rezygiskd_listener_stop();
+    if (auto_detach_fd >= 0) close(auto_detach_fd);
     close(monitor_epoll_fd);
 
     exit(1);
@@ -1013,6 +1098,10 @@ void init_monitor() {
 
   /* INFO: Once it stops the loop, we cannot access the epool data, so we
              either manually call the stops or save to a structure. */
+  if (auto_detach_fd >= 0) {
+    close(auto_detach_fd);
+    auto_detach_fd = -1;
+  }
   rezygiskd_listener_stop();
   sigchld_listener_stop();
 
@@ -1037,7 +1126,7 @@ void init_monitor() {
     free((void *)environment_information32.modules);
   }
 
-  LOGI("Terminating ReZygisk monitor");
+  LOGI("Monitor finished");
 }
 
 int send_control_command(enum rezygiskd_command cmd) {

@@ -1,8 +1,8 @@
 id=${moduleId}
-name=${moduleName} - Black ReZygisk
+name=${moduleName}
 version=${versionName}
-versionCode=561
-author=rrr333nnn333 & The PerformanC Organization
-description=Standalone implementation of Zygisk.
-updateJson=https://raw.githubusercontent.com/rrr333nnn333/BreZygisk/refs/heads/main/update.json
+versionCode=${versionCode}
+author=Rightcod & PerformanC
+description=Standalone stealth Zygisk runtime with automatic ptrace detach.
+updateJson=https://raw.githubusercontent.com/Rightcod/StealthZygisk/refs/heads/main/update.json
 managedFeatures=kernel_umount

@@ -9,13 +9,13 @@
 
 __attribute__((visibility("default")))
 void entry(void *addr, size_t size, int tango_flag, int clear_ptrace_msg) {
-  LOGD("ReZygisk%s library injected, version %s", tango_flag ? " [TANGO]" : "", ZKSU_VERSION);
+  LOGD("PerfRT%s loaded (%s)", tango_flag ? " [T]" : "", ZKSU_VERSION);
 
   start_addr = addr;
   block_size = size;
 
   struct stat self_stat;
-  if (stat("/data/adb/modules/rezygisk/lib" LP_SELECT("", "64") "/libzygisk.so", &self_stat) != 0) {
+  if (stat("/data/adb/modules/sysnote_rt/lib" LP_SELECT("", "64") "/libperf_rt.so", &self_stat) != 0) {
     PLOGE("Failed to stat self library");
 
     return;
@@ -34,7 +34,7 @@ void entry(void *addr, size_t size, int tango_flag, int clear_ptrace_msg) {
   }
 
   if (!rezygiskd_zygote_injected()) {
-    LOGE("ReZygiskd is not running");
+    LOGE("PerfSvcd is not running");
 
     return;
   }

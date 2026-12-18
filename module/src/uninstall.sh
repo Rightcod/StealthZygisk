@@ -1,13 +1,8 @@
 #!/system/bin/sh
 
-set -e
+rm -rf /dev/socket/perf_rt /data/adb/rezygisk
+rm -f /data/adb/service.d/snz_cleanup.sh /data/adb/service.d/rezygisk.sh
 
-export TMP_PATH=/data/adb/rezygisk
-rm -rf "$TMP_PATH"
-
-rm -f /data/adb/service.d/rezygisk.sh
-
-# INFO: Only removes if dir is empty
-rmdir /data/adb/service.d
+rmdir /data/adb/service.d >/dev/null 2>&1 || true
 
 exit 0

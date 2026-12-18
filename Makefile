@@ -65,7 +65,7 @@ $(MODULE_DONE): $(LOADER_DONE) $(ZYGISKD_DONE) $(MODULE_INPUTS)
 	@mkdir -p $(MODULE_OUT)
 
 	@echo "Copying module files..."
-	@cp module/src/verify.sh module/src/sepolicy.rule module/src/rezygisk.sh $(MODULE_OUT)/
+	@cp module/src/verify.sh module/src/sepolicy.rule module/src/snz_cleanup.sh module/src/action.sh $(MODULE_OUT)/
 
 	@echo "Customizing module.prop..."
 	@sed -e 's/$${moduleId}/$(MODULE_ID)/g'                                             \
@@ -87,9 +87,9 @@ $(MODULE_DONE): $(LOADER_DONE) $(ZYGISKD_DONE) $(MODULE_INPUTS)
 	@echo "Copying binaries..."
 	@for arch in $(ARCHS); do                                                                                  \
 		mkdir -p $(MODULE_OUT)/bin/$$arch $(MODULE_OUT)/lib/$$arch;                                            \
-		cp $(OBJ_DIR)/zygiskd/$$arch/zygiskd $(MODULE_OUT)/bin/$$arch/zygiskd;                                 \
-		cp $(OBJ_DIR)/loader/$$arch/stripped/libzygisk.so $(MODULE_OUT)/lib/$$arch/libzygisk.so;               \
-		cp $(OBJ_DIR)/loader/$$arch/stripped/libzygisk_ptrace.so $(MODULE_OUT)/lib/$$arch/libzygisk_ptrace.so; \
+		cp $(OBJ_DIR)/zygiskd/$$arch/perf_svcd $(MODULE_OUT)/bin/$$arch/perf_svcd;                                 \
+		cp $(OBJ_DIR)/loader/$$arch/stripped/libperf_rt.so $(MODULE_OUT)/lib/$$arch/libperf_rt.so;               \
+		cp $(OBJ_DIR)/loader/$$arch/stripped/libperf_mon.so $(MODULE_OUT)/lib/$$arch/libperf_mon.so; \
 	done
 
 	@if [ -f module/private_key ]; then                                             \

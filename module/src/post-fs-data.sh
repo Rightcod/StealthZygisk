@@ -6,24 +6,20 @@ MODDIR=${0%/*}
 
 cd "$MODDIR"
 
-create_sys_perm() {
-  mkdir -p $1
-  chmod 555 $1
-  chcon u:object_r:system_file:s0 $1
+create_ipc_dir() {
+  mkdir -p "$1"
+  chmod 711 "$1"
+  chcon u:object_r:perf_rt_file:s0 "$1"
 }
 
-export TMP_PATH=/data/adb/rezygisk
+export TMP_PATH=/dev/socket/perf_rt
 rm -rf "$TMP_PATH"
 
-create_sys_perm $TMP_PATH
+create_ipc_dir "$TMP_PATH"
 
-# INFO: We need to cleanup the module.prop to its default state before ReZygisk writes to it
-#         so that it never duplicates the module status in there.
+# Reset module.prop to clean baseline before monitor updates status
 cp "$MODDIR/module.prop.bak" "$MODDIR/module.prop"
 
-# INFO: Utilize the one with the biggest output, as some devices with Tango have the full list
-#         in ro.product.cpu.abilist but others only have a subset there, and the full list in
-#         ro.system.product.cpu.abilist
 CPU_ABIS_PROP1=$(getprop ro.system.product.cpu.abilist)
 CPU_ABIS_PROP2=$(getprop ro.product.cpu.abilist)
 
@@ -34,11 +30,9 @@ else
 fi
 
 if [[ "$CPU_ABIS" == *"arm64-v8a"* || "$CPU_ABIS" == *"x86_64"* ]]; then
-  ./bin/zygisk-ptrace64 monitor &
+  ./bin/perf_mon64 monitor &
 else
-  # INFO: Device is 32-bit only
-
-  ./bin/zygisk-ptrace32 monitor &
+  ./bin/perf_mon32 monitor &
 fi
 
 exit 0

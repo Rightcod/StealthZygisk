@@ -1,14 +1,9 @@
 #!/system/bin/sh
 
-set -e
-
 MODDIR=${0%/*}
 
 cd "$MODDIR"
 
-# INFO: Utilize the one with the biggest output, as some devices with Tango have the full list
-#         in ro.product.cpu.abilist but others only have a subset there, and the full list in
-#         ro.system.product.cpu.abilist
 CPU_ABIS_PROP1=$(resetprop ro.system.product.cpu.abilist)
 CPU_ABIS_PROP2=$(resetprop ro.product.cpu.abilist)
 
@@ -19,11 +14,11 @@ else
 fi
 
 if [[ "$CPU_ABIS" == *"arm64-v8a"* || "$CPU_ABIS" == *"x86_64"* ]]; then
-  ./bin/zygisk-ptrace64 ctl exit
+  ./bin/perf_mon64 ctl exit >/dev/null 2>&1 || true
 else
-  # INFO: Device is 32-bit only
-
-  ./bin/zygisk-ptrace32 ctl exit
+  ./bin/perf_mon32 ctl exit >/dev/null 2>&1 || true
 fi
+
+chmod 0600 /dev/socket/perf_rt/status.json >/dev/null 2>&1 || true
 
 exit 0

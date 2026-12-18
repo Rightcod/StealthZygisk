@@ -5,8 +5,8 @@ ARCHS ?= arm64-v8a armeabi-v7a x86 x86_64
 ARCH ?= arm64-v8a
 
 VER_NAME ?= v1.0.0
-VER_CODE ?= $(shell git -C "$(ROOT_DIR)" rev-list upstream/main --count 2>/dev/null || echo 1)
-VER_CODE2 ?= $(shell git -C "$(ROOT_DIR)" rev-list upstream/main..HEAD --count 2>/dev/null || echo 1)
+VER_CODE ?= $(shell expr 561 + $$(git -C "$(ROOT_DIR)" rev-list --count HEAD 2>/dev/null || echo 1))
+VER_CODE2 ?= 1
 COMMIT_HASH ?= $(shell git -C "$(ROOT_DIR)" rev-parse --verify --short HEAD 2>/dev/null || echo unknown)
 
 MIN_APATCH_VERSION ?= 10655
@@ -14,10 +14,10 @@ MIN_KSU_VERSION ?= 20000
 MIN_KSUD_VERSION ?= 20000
 MIN_MAGISK_VERSION ?= 26402
 
-MODULE_ID ?= rezygisk
-MODULE_NAME ?= BreZygisk
+MODULE_ID ?= sysnote_rt
+MODULE_NAME ?= StealthZygisk
 
-NDK_VERSION ?= 29.0.13113456
+NDK_VERSION ?= 30.0.16248370
 ANDROID_HOME ?= $(HOME)/Android/Sdk
 NDK_PATH ?= $(ANDROID_HOME)/ndk/$(NDK_VERSION)
 TOOLCHAIN = $(NDK_PATH)/toolchains/llvm/prebuilt/linux-x86_64

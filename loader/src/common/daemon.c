@@ -12,7 +12,7 @@
 
 #include "daemon.h"
 
-#define SOCKET_FILE_NAME LP_SELECT("cp32", "cp64") ".sock"
+#define SOCKET_FILE_NAME LP_SELECT("ipc32", "ipc64")
 
 static int rezygiskd_connect(uint8_t retry) {
   struct sockaddr_un addr = {
@@ -27,18 +27,19 @@ static int rezygiskd_connect(uint8_t retry) {
   */
   strcpy(addr.sun_path, TMP_PATH "/" SOCKET_FILE_NAME);
 
+  bool is_root = (getuid() == 0);
   retry++;
   while (--retry) {
     int fd = socket(PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd == -1) {
-      PLOGE("socket");
+      if (is_root) PLOGE("socket");
 
       return -1;
     }
 
     int ret = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
     if (ret == -1) {
-      PLOGE("connect (retry: %d)", retry);
+      if (is_root) PLOGE("connect (retry: %d)", retry);
 
       close(fd);
 
@@ -59,7 +60,8 @@ static int rezygiskd_connect(uint8_t retry) {
 /* TODO: We should unify all of those */
 #define safe_write(fn, name, ret_type)             \
   if (fn == -1) {                                  \
-    LOGE("Failed to write " name " to ReZygiskd"); \
+    if (getuid() == 0)                             \
+      LOGE("Failed to write " name " to PerfSvcd"); \
                                                    \
     close(fd);                                     \
                                                    \
@@ -68,7 +70,8 @@ static int rezygiskd_connect(uint8_t retry) {
 
 #define safe_read(fn, name, ret_type)               \
   if (fn == -1) {                                   \
-    LOGE("Failed to read " name " from ReZygiskd"); \
+    if (getuid() == 0)                              \
+      LOGE("Failed to read " name " from PerfSvcd"); \
                                                     \
     close(fd);                                      \
                                                     \

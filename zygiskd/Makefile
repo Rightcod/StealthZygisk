@@ -30,14 +30,14 @@ SRCS = src/root_impl/common.c        \
 	   src/companion.c src/main.c src/utils.c src/zygiskd.c
 
 OBJS = $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SRCS))
-BIN = $(OBJ_DIR)/zygiskd
+BIN = $(OBJ_DIR)/perf_svcd
 INCLUDES = -Isrc -Isrc/root_impl
 
 .PHONY: all arch clean
 
 all:
 	@for arch in $(ARCHS); do                                                                                  \
-		$(MAKE) BUILD_TYPE=$(BUILD_TYPE) BUILD_DIR=$(BUILD_DIR) ARCH=$$arch ZKSU_VERSION=$(ZKSU_VERSION) arch; \
+		$(MAKE) BUILD_TYPE=$(BUILD_TYPE) BUILD_DIR=$(BUILD_DIR) ARCH=$$arch ZKSU_VERSION=$(ZKSU_VERSION) arch || exit 1; \
 	done
 
 	@mkdir -p $(OBJ_ROOT)

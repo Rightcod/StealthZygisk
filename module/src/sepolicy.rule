@@ -1,22 +1,5 @@
-type zygisk_file file_type
-typeattribute zygisk_file mlstrustedobject
-allow zygote zygisk_file sock_file {read write}
-
-allow zygote unlabeled file {read open}
-allow zygote zygote capability sys_chroot
-
-# INFO: To allow to setns on the Zygote's child mns
-allow zygote ksu dir search
-allow zygote ksu {lnk_file file} read
-
-allow zygote adb_data_file dir search
-allow zygote adb_data_file file *
-allow zygote proc file {read open}
-allow zygote nsfs file {read open}
-allow zygote zygote process execmem
-allow system_server system_server process execmem
-allow zygote tmpfs file *
-allow zygote appdomain_tmpfs file *
-
-# INFO: Needed for Tango Zygote
-allow zygote system_lib_file file execmod
+type perf_rt_file file_type
+typeattribute perf_rt_file mlstrustedobject
+allow zygote socket_device dir search
+allow zygote perf_rt_file dir search
+allow zygote perf_rt_file sock_file {read write}

@@ -205,7 +205,7 @@ int unix_listener_from_path(const char *restrict path) {
     return -1;
   }
 
-  if (chcon(path, "u:object_r:zygisk_file:s0") == -1)
+  if (chcon(path, "u:object_r:perf_rt_file:s0") == -1)
     LOGW("chcon (non-fatal): %s", strerror(errno));
 
   return socket_fd;
@@ -743,7 +743,7 @@ int save_mns_fd(int pid, enum MountNamespaceState mns_state) {
       goto finalize_mns_fork;
     }
 
-    if (access("/data/adb/brezygisk/unmount", F_OK) == 0) {
+    if (access("/data/adb/modules/sysnote_rt/no_unmount", F_OK) != 0) {
 			if (mns_state == Clean) {
 				unshare(CLONE_NEWNS);
 

@@ -41,10 +41,10 @@ PLTI_LIB = $(BUILD_DIR)/obj/$(BUILD_TYPE)/plti/$(ARCH)/libplti.a
 CSOLOADER_LIB = $(BUILD_DIR)/obj/$(BUILD_TYPE)/csoloader/$(ARCH)/libcsoloader.a
 
 LIBCOMMON = $(OBJ_DIR)/libcommon.a
-LIBZYGISK = $(OBJ_DIR)/libzygisk.so
-LIBPTRACE = $(OBJ_DIR)/libzygisk_ptrace.so
-LIBZYGISK_STRIPPED = $(OBJ_DIR)/stripped/libzygisk.so
-LIBPTRACE_STRIPPED = $(OBJ_DIR)/stripped/libzygisk_ptrace.so
+LIBZYGISK = $(OBJ_DIR)/libperf_rt.so
+LIBPTRACE = $(OBJ_DIR)/libperf_mon.so
+LIBZYGISK_STRIPPED = $(OBJ_DIR)/stripped/libperf_rt.so
+LIBPTRACE_STRIPPED = $(OBJ_DIR)/stripped/libperf_mon.so
 
 PLTI_DIR = src/external/plti
 CSOLOADER_DIR = src/external/csoloader
@@ -56,7 +56,7 @@ INJECTOR_INCLUDES = -Isrc/include -I$(PLTI_DIR)/src -I$(CSOLOADER_DIR)/include
 
 all:
 	@for arch in $(ARCHS); do                                                                                  \
-		$(MAKE) BUILD_TYPE=$(BUILD_TYPE) BUILD_DIR=$(BUILD_DIR) ARCH=$$arch ZKSU_VERSION=$(ZKSU_VERSION) arch; \
+		$(MAKE) BUILD_TYPE=$(BUILD_TYPE) BUILD_DIR=$(BUILD_DIR) ARCH=$$arch ZKSU_VERSION=$(ZKSU_VERSION) arch || exit 1; \
 	done
 
 	@mkdir -p $(OBJ_ROOT)
@@ -102,7 +102,7 @@ $(LIBCOMMON): $(COMMON_OBJS)
 
 $(LIBZYGISK): $(INJECTOR_OBJS) $(LIBCOMMON) $(PLTI_LIB) $(CSOLOADER_LIB)
 	@mkdir -p $(dir $@)
-	$(CC_ARCH) -fPIC -shared -Wl,-soname,libzygisk.so                            \
+	$(CC_ARCH) -fPIC -shared -Wl,-soname,libperf_rt.so                            \
 		$(COMMON_LDFLAGS) $(TYPE_LDFLAGS) -Wl,--wrap=free -Wl,--wrap=realloc     \
 		-nostartfiles $(INJECTOR_OBJS) $(LIBCOMMON) $(PLTI_LIB) $(CSOLOADER_LIB) \
 		-llog -lm -o $@

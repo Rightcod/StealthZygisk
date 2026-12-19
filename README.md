@@ -1,82 +1,190 @@
-# BreZygisk - Black ReZygisk
+# StealthZygisk
 
-[Changelog](https://github.com/PerformanC/ReZygisk/compare/main...rrr333nnn333:BreZygisk:main)
+[![CI](https://github.com/Rightcod/StealthZygisk/actions/workflows/ci.yml/badge.svg)](https://github.com/Rightcod/StealthZygisk/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Rightcod/StealthZygisk)](https://github.com/Rightcod/StealthZygisk/releases/latest)
 
-# ReZygisk
+**StealthZygisk** is a standalone Zygisk implementation for **KernelSU**. It provides Zygisk-compatible process injection and companion support, with automatic PID 1 tracing cleanup and SELinux-aware runtime setup.
 
-[Español(Argentina)](/READMEs/README_es-AR.md)|[Bahasa Indonesia](/READMEs/README_id-ID.md)|[Português Brasileiro](/READMEs/README_pt-BR.md)|[Українська](/READMEs/README_uk-UA.md)|[Tiếng Việt](/READMEs/README_vi-VN.md)|[فارسی](/READMEs/README_fa-IR.md)|[简体中文](/READMEs/README_zh-CN.md)
+This project is derived from [ReZygisk](https://github.com/PerformanC/ReZygisk) and includes platform-specific stealth and cleanup changes.
 
-ReZygisk is a fork of Zygisk Next, a standalone implementation of Zygisk, providing Zygisk API support for KernelSU, APatch and Magisk.
+## Features
 
-The codebase has been rewritten to C entirely, bringing not only a much cleaner codebase that is easier to follow, but also a lighter binaries that are also faster. Custom linkers also have been introduced to future-proof ReZygisk against future detections, not using system linker at all in normal circunstances, defeating any linker-based detection.
+- Standalone Zygisk API runtime for KernelSU
+- 64-bit and 32-bit Android support
+- Automatic PID 1 ptrace tracer cleanup after Zygote injection
+- Runtime status reporting through `/dev/socket/perf_rt/status.json`
+- Signed release builds when module signing keys are supplied
+- Debug and optimized release build variants
+- Architecture support for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`
 
-## Why?
+## Compatibility
 
-The latest releases of Zygisk Next are not open-source, reserving entirely the code for its developers. Not only does that limit our ability to contribute to the project, but also impossibilities the audit of the code, which is a major security concern, as Zygisk Next is a module that runs with superuser (root) privileges, having access to the entire system.
+> [!IMPORTANT]
+> Only **KernelSU** is currently supported.
 
-The Zygisk Next developers are famous and trusted in the Android community, however, this doesn't mean that the code is not malicious or vulnerable. We (PerformanC) understand they have their reasons to keep the code closed-source, but we believe the contrary.
+The installer checks both the KernelSU kernel and `ksud` versions and aborts installation when the required versions are unavailable. Magisk and APatch are not supported by the current installer.
 
-## Advantages
+| Requirement | Minimum |
+|---|---:|
+| Android API level | 25 (Android 7.1) |
+| KernelSU kernel | 20,000 |
+| `ksud` | 20,000 |
 
-- FOSS (Forever)
-
-## Dependencies
-
-| Tool            | Description                            |
-|-----------------|----------------------------------------|
-| `Android NDK`   | Native Development Kit for Android     |
-
-### C Dependencies
-
-| Dependency  | Description                   |
-|-------------|-------------------------------|
-| `PLTI`      | Simple PLT Hook for Android   |
-| `CSOLoader` | SOTA Linux custom linker      |
+Using StealthZygisk together with another Zygisk implementation is not supported. The installer disables known competing modules when possible.
 
 ## Installation
 
-### 1. Select the right zip
+Download a module ZIP from the [latest GitHub release](https://github.com/Rightcod/StealthZygisk/releases/latest).
 
-The selection of the build/zip is important, as it will determine how hidden and stable ReZygisk will be. This, however, is not a hard task:
+- **`*-release.zip`**: Recommended for normal use
+- **`*-debug.zip`**: Verbose logging and use for debugging and issue reports
 
-- `release` should be the one chosen for most cases, it removes app-level logging and offers more optimized binaries.
-- `debug`, however, offers the opposite, with heavy logging and no optimizations, For this reason, **you should only use it for debugging purposes** and **when obtaining logs for creating an Issue**.
+Release filenames include the project version, build code, and commit hash.
 
-As for branches, you should always use the `main` branch, unless told otherwise by the developers, or if you want to test upcoming features and are aware of the risks involved.
+1. Open your KernelSU Manager.
+2. Go to **Modules**.
+3. Install the downloaded StealthZygisk ZIP.
+4. Review the installation logs for errors.
+5. Reboot the device.
 
-### 2. Flash the zip
+## Verify the installation
 
-After choosing the right build, you should flash it using your current root manager, like Magisk or KernelSU. You can do this by going to the `Modules` section of your root manager and selecting the zip you downloaded.
+Open the StealthZygisk module action in KernelSU Manager. The action reports:
 
-After flashing, check the installation logs to ensure there are no errors, and if everything is fine, you can reboot your device.
+- The PID 1 `TracerPid`
+- Running 64-bit and 32-bit monitor daemons
+- Running companion daemons
+- Runtime status from `/dev/socket/perf_rt/status.json`, when available
 
-> [!WARNING]
-> Magisk users should disable built-in Zygisk, as it will conflict with ReZygisk. This can be done by going to the `Settings` section of Magisk and disabling the `Zygisk` option.
+You can also inspect the status file from a root shell:
 
-### 3. Verify the installation
+```sh
+cat /dev/socket/perf_rt/status.json
+```
 
-After rebooting, you can verify if ReZygisk is working properly by checking the module description in the `Modules` section of your root manager. The description should indicate that the necessary daemons are running. For example, if your environment supports both 64-bit and 32-bit, it should look similar to this: `[Monitor: ✅, ReZygisk 64-bit: ✅, ReZygisk 32-bit: ✅] Standalone implementation of Zygisk.`
+## Building from source
 
-## Translation
+### Prerequisites
 
-There are currently two different ways to contribute translations for ReZygisk:
+- Linux or Termux environment
+- Git
+- Make
+- Python 3 with `cryptography`
+- Android SDK
+- Android NDK `30.0.16248370`
+- `zip`
+- Android platform tools (`adb`, optional)
 
-- For translations of the README, you can create a new file in the `READMEs` folder, following the naming convention of `README_<language>.md`, where `<language>` is the language code (e.g., `README_pt-BR.md` for Brazilian Portuguese), and open a pull request to the `main` branch with your changes.
-- For translations of the ReZygisk WebUI, you should first contribute to our [Crowdin](https://crowdin.com/project/rezygisk). Once approved retrieve the `.json` file from there and open a pull request with your changes -- adding the `.json` file to the `webroot/lang` folder and your credits to the `TRANSLATOR.md` file, in alphabetic order.
+### Submodules
 
-## Support
+```sh
+git clone --recurse-submodules https://github.com/Rightcod/StealthZygisk.git
+cd StealthZygisk
+```
 
-For any question related to ReZygisk or other PerformanC projects, feel free to join any of the following channels below:
+If you already cloned the repository:
 
-- Discord Channel: [PerformanC](https://discord.gg/uPveNfTuCJ)
-- ReZygisk Telegram Channel: [@rezygisk](https://t.me/rezygisk)
-- PerformanC Telegram Channel: [@performancorg](https://t.me/performancorg)
-- PerformanC Signal Group: [@performanc](https://signal.group/#CjQKID3SS8N5y4lXj3VjjGxVJnzNsTIuaYZjj3i8UhipAS0gEhAedxPjT5WjbOs6FUuXptcT)
+```sh
+git submodule update --init --recursive
+```
 
-## Contribution
+Set `ANDROID_HOME` or `NDK_PATH` when the Android SDK is outside the default location:
 
-It is mandatory to follow PerformanC's [Contribution Guidelines](https://github.com/PerformanC/contributing) to contribute to ReZygisk. Following its Security Policy, Code of Conduct, and syntax standard.
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+export NDK_PATH="$ANDROID_HOME/ndk/30.0.16248370"
+```
+
+Install the Python package used by the module signing script:
+
+```sh
+python3 -m pip install cryptography
+```
+
+### Build modules
+
+Build both variants:
+
+```sh
+make all -j"$(nproc)"
+```
+
+Build only one variant:
+
+```sh
+make release
+# or
+make debug
+```
+
+Generated module ZIPs are written to `build/out/`. Clean build output with:
+
+```sh
+make clean
+```
+
+### Signing
+
+Place an existing key pair at:
+
+```text
+module/private_key
+module/public_key
+```
+
+The build script signs the module automatically when these files exist. Otherwise, it creates an unsigned ZIP.
+
+### Install from source
+
+The Makefile includes convenience targets for an ADB-connected device:
+
+```sh
+make installKsu
+make installKsuAndReboot
+```
+
+## Project layout
+
+```text
+loader/       Native Zygote injection and ptrace loader
+zygiskd/      Runtime daemon and companion-process implementation
+module/       KernelSU module scripts, metadata, and package layout
+scripts/      Module verification and signing utilities
+build/        Generated binaries and module archives
+```
+
+## Security and responsible use
+
+StealthZygisk runs native code with elevated privileges and modifies process and mount behavior. Only install builds you trust and review source changes before deploying to a device.
+
+- Report vulnerabilities privately instead of opening a public issue.
+- Do not submit secrets or signing keys to this repository.
+- Review the [license](./LICENSE) and upstream notices before redistributing builds.
+
+## Contributing
+
+Pull requests are welcome. Before submitting one:
+
+1. Rebuild the affected targets.
+2. Test the module on a real KernelSU environment when possible.
+3. Include reproduction steps and relevant logs for runtime changes.
+4. Do not include private keys or credentials.
+
+Bug reports and feature requests can be submitted through the repository issue templates.
+
+## Translations
+
+Existing translated README files are available in [`READMEs`](./READMEs):
+
+- [Bahasa Indonesia](./READMEs/README_id-ID.md)
+- [Español (Argentina)](./READMEs/README_es-AR.md)
+- [فارسی](./READMEs/README_fa-IR.md)
+- [Português Brasileiro](./READMEs/README_pt-BR.md)
+- [Українська](./READMEs/README_uk-UA.md)
+- [Tiếng Việt](./READMEs/README_vi-VN.md)
+- [简体中文](./READMEs/README_zh-CN.md)
 
 ## License
 
-ReZygisk is licensed under [AGPL 3.0](./LICENSE). You can read more about it on [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
+StealthZygisk is licensed under the [GNU Affero General Public License v3.0](./LICENSE).

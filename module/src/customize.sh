@@ -106,6 +106,12 @@ chmod +x "/data/adb/service.d/snz_cleanup.sh"
 
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 
+# Compatibility marker for module installers (e.g. Play Integrity Fix [INJECT])
+# that run `find /data/adb/modules -name "libzygisk.so"`. Kept 0-byte outside
+# lib/ and lib64/ and never loaded into Zygote or any app process.
+touch "$MODPATH/libzygisk.so"
+chmod 0644 "$MODPATH/libzygisk.so"
+
 mkdir "$MODPATH/bin"
 
 # INFO: Utilize the one with the biggest output, as some devices with Tango have the full list

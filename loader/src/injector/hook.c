@@ -47,7 +47,11 @@ enum {
   FLAG_MAX
 };
 
-#define MAX_FD_SIZE 1024
+#define MAX_FD_SIZE 32768
+#define FD_BITSET_BYTES (MAX_FD_SIZE / 8)
+#define FD_ALLOW(ctx, fd) ((ctx)->allowed_fds[(fd) >> 3] |= (uint8_t)(1u << ((fd) & 7)))
+#define FD_CLEAR(ctx, fd) ((ctx)->allowed_fds[(fd) >> 3] &= (uint8_t)~(1u << ((fd) & 7)))
+#define FD_IS_ALLOWED(ctx, fd) (((ctx)->allowed_fds[(fd) >> 3] & (uint8_t)(1u << ((fd) & 7))) != 0)
 #define MAX_REGISTER_INFO 64
 #define MAX_IGNORE_INFO 64
 #define MAX_EXEMPTED_FDS 128
@@ -77,7 +81,7 @@ struct zygisk_context {
   int pid;
   uint32_t flags;
   uint32_t info_flags;
-  uint8_t allowed_fds[MAX_FD_SIZE];
+  uint8_t allowed_fds[FD_BITSET_BYTES];
   int exempted_fds[MAX_EXEMPTED_FDS];
   size_t exempted_fds_count;
 
@@ -250,10 +254,10 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo14ReopenOrDetach, void *_this, void 
   const char *file_path = read_std_string(file_path_std_string);
   const bool is_sock = *(const bool *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, is_sock));
 
-  if (is_sock)
+  if (is_sock || !file_path)
     goto bypass_fd_check;
 
-  if (strncmp(file_path, "/memfd:/boot-image-methods.art", strlen("/memfd:/boot-image-methods.art")) == 0)
+  if (strncmp(file_path, "/memfd:", 7) == 0)
     goto bypass_fd_check;
 
   if (access(file_path, F_OK) == -1) {
@@ -275,10 +279,10 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo10ReopenFile, void *_this, void *fai
   const char *file_path = read_std_string(file_path_std_string);
   const int open_flags = *(const int *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, open_flags));
 
-  if (open_flags & O_PATH)
+  if ((open_flags & O_PATH) || !file_path)
     goto bypass_fd_check;
 
-  if (strncmp(file_path, "/memfd:/boot-image-methods.art", strlen("/memfd:/boot-image-methods.art")) == 0)
+  if (strncmp(file_path, "/memfd:", 7) == 0)
     goto bypass_fd_check;
 
   if (access(file_path, F_OK) == -1) {
@@ -1086,18 +1090,14 @@ static void rz_fork_pre(struct zygisk_context *ctx) {
     int fd = parse_int(entry->d_name);
     if (fd == -1) continue;
 
-    if (fd >= MAX_FD_SIZE) {
-      close(fd);
+    if (fd < 0 || fd >= MAX_FD_SIZE) continue;
 
-      continue;
-    }
-
-    ctx->allowed_fds[fd] = 1;
+    FD_ALLOW(ctx, fd);
   }
 
   /* INFO: The dirfd should not be allowed */
   int dfd = dirfd(dir);
-  if (dfd >= 0 && dfd < MAX_FD_SIZE) ctx->allowed_fds[dfd] = 0;
+  if (dfd >= 0 && dfd < MAX_FD_SIZE) FD_CLEAR(ctx, dfd);
 
   closedir(dir);
 }
@@ -1110,7 +1110,7 @@ static void mark_fds_allowed(struct zygisk_context *ctx, JNIEnv *env, jintArray 
 
   for (jint i = 0; i < len; ++i) {
     int fd = arr[i];
-    if (fd >= 0 && fd < MAX_FD_SIZE) ctx->allowed_fds[fd] = 1;
+    if (fd >= 0 && fd < MAX_FD_SIZE) FD_ALLOW(ctx, fd);
   }
 
   (*env)->ReleaseIntArrayElements(env, fdsArray, arr, JNI_ABORT);
@@ -1137,7 +1137,7 @@ static void rz_sanitize_fds(struct zygisk_context *ctx) {
         (*ctx->env)->SetIntArrayRegion(ctx->env, newArray, len, (jsize)ctx->exempted_fds_count, ctx->exempted_fds);
         for (size_t i = 0; i < ctx->exempted_fds_count; i++) {
           int fd = ctx->exempted_fds[i];
-          if (fd >= 0 && fd < MAX_FD_SIZE) ctx->allowed_fds[fd] = 1;
+          if (fd >= 0 && fd < MAX_FD_SIZE) FD_ALLOW(ctx, fd);
         }
 
         *ctx->args.app->fds_to_ignore = newArray;
@@ -1160,7 +1160,7 @@ static void rz_sanitize_fds(struct zygisk_context *ctx) {
   struct dirent *entry;
   while ((entry = readdir(dir))) {
     int fd = parse_int(entry->d_name);
-    if (fd < 0 || fd >= MAX_FD_SIZE || fd == dfd || ctx->allowed_fds[fd]) continue;
+    if (fd < 0 || fd >= MAX_FD_SIZE || fd == dfd || FD_IS_ALLOWED(ctx, fd)) continue;
 
     close(fd);
 
